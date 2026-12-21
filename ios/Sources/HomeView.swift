@@ -28,13 +28,14 @@ struct SongList: View {
     @Environment(PlayerModel.self) private var player
     let tracks: [Track]
     var onRemove: ((Track) -> Void)? = nil
+    var queue: [Track]? = nil                 // what plays after a tapped song (tracks, unless this is part of a longer list)
 
     var body: some View {
         ForEach(tracks) { t in
             TrackRow(track: t, playing: player.current == t && player.isPlaying)
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
-                .onTapGesture { tap(); player.play(t, in: tracks) }
+                .onTapGesture { tap(); player.play(t, in: queue ?? tracks) }
                 .swipeActions(edge: .leading, allowsFullSwipe: true) {
                     Button { tap(.medium); player.toggleLike(t) } label: {
                         Label("Like", systemImage: player.liked.contains(t.id) ? "heart.slash" : "heart.fill")

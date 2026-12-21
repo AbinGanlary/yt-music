@@ -27,6 +27,9 @@ struct SettingsView: View {
     @AppStorage("homeHide") private var hidden = ""
     @AppStorage("ytSignedIn") private var signedIn = false
     @AppStorage("ytName") private var accountName = ""
+    @AppStorage("audioCacheOn") private var cacheOn = true
+    @AppStorage("audioCacheMB") private var cacheMB = 500
+    @State private var cacheUsed = ""
     @State private var showSignIn = false
     @State private var showTaste = false
     @State private var report: (title: String, text: String)?
@@ -58,6 +61,11 @@ struct SettingsView: View {
     }
     private var locationSummary: String {
         country == "auto" ? "Auto" : (Locale.current.localizedString(forRegionCode: country) ?? country)
+    }
+
+    private func updateCacheUsed() {
+        let c = AudioCache.shared
+        cacheUsed = "\(c.count) song\(c.count == 1 ? "" : "s"), " + ByteCountFormatter.string(fromByteCount: c.bytes, countStyle: .file)
     }
 
     var body: some View {
@@ -102,6 +110,26 @@ struct SettingsView: View {
                 } footer: {
                     Text("Smart downloads saves a song for offline listening as soon as you like it. Download quality applies to new downloads and to Save to Files; songs already saved keep their quality.")
                 }
+
+                Section {
+                    Toggle("Keep recently played songs", isOn: $cacheOn)
+                    if cacheOn {
+                        Picker("Space for them", selection: $cacheMB) {
+                            Text("250 MB").tag(250)
+                            Text("500 MB").tag(500)
+                            Text("1 GB").tag(1000)
+                            Text("2 GB").tag(2000)
+                        }
+                    }
+                    LabeledContent("Kept now", value: cacheUsed)
+                    Button("Clear kept songs", role: .destructive) { AudioCache.shared.clear(); updateCacheUsed() }
+                } header: {
+                    Text("Recently played")
+                } footer: {
+                    Text("Songs you played lately stay on this phone, so playing one again starts at once with no data. Songs that streamed are kept on Wi-Fi only. When the space fills up, the songs played longest ago go first. iOS may also clear them when the phone runs out of space; saved songs are never touched.")
+                }
+                .onAppear { updateCacheUsed() }
+                .onChange(of: cacheMB) { _, _ in AudioCache.shared.trim(); updateCacheUsed() }
 
                 Section {
                     Button { showTaste = true } label: { LabeledContent("Improve your recommendations", value: tasteSummary) }

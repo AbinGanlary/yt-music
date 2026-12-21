@@ -3,7 +3,7 @@ import Combine
 import AVFoundation
 import MediaPlayer
 
-private let mobileUA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+let mobileUA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
 
 /// iOS asks for the lock-screen cover from a background thread. The closure is built here, outside any actor,
 /// so Swift does not mark it "main thread only" (which would crash the app the moment iOS calls it).
@@ -88,6 +88,7 @@ final class PlayerModel {
     private var fallbackStreak = 0                      // songs in a row whose stream was refused (Auto then downloads first)
     private var songsSinceStreamTry = 0
     private var prefetch: (id: String, task: Task<(file: URL, info: StreamInfo)?, Never>)?
+    @ObservationIgnored private var keeping: String?          // a streamed song being kept in the audio cache
     /// Download-first: always, or in Auto after two refused streams in a row (streaming is tried again every 8th song).
     private var downloadMode: Bool { startMode == "download" || (startMode == "auto" && fallbackStreak >= 2) }
     private var orderBackup: [Track] = []              // the queue's order before shuffle was switched on
@@ -273,9 +274,17 @@ final class PlayerModel {
         if !quiet { flash("Downloading \(t.title)…") }
         Task {
             do {
-                let info = try await engine.stream(t.id, quality: downloadQuality)
-                let tmp = try await download(info, t, quiet: true)
-                let secs = info.approxMs.map { $0 / 1000 } ?? t.seconds        // the real length, so a saved copy plays right
+                var secs = t.seconds
+                let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("save-\(t.id).m4a")
+                try? FileManager.default.removeItem(at: tmp)
+                if let kept = AudioCache.shared.url(for: t.id) {
+                    try FileManager.default.copyItem(at: kept, to: tmp)
+                } else {
+                    let info = try await engine.stream(t.id, quality: downloadQuality)
+                    let got = try await download(info, t, quiet: true)
+                    try FileManager.default.moveItem(at: got, to: tmp)
+                    secs = info.approxMs.map { $0 / 1000 } ?? t.seconds        // the real length, so a saved copy plays right
+                }
                 let saved = Track(id: t.id, title: t.title, artist: t.artist, seconds: secs, thumbnail: t.thumbnail, album: t.album, video: t.video)
                 try downloads.adopt(tmp, track: saved)
                 if !quiet { flash("Saved for offline: \(t.title)") }
@@ -293,11 +302,11 @@ final class PlayerModel {
                 let audio: Data
                 if let local = downloads.url(for: t.id) {
                     audio = try Data(contentsOf: local)
+                } else if let kept = AudioCache.shared.url(for: t.id) {
+                    audio = try Data(contentsOf: kept)
                 } else {
                     let info = try await engine.stream(t.id, quality: downloadQuality)
-                    let tmp = try await download(info, t, quiet: true)
-                    audio = try Data(contentsOf: tmp)
-                    try? FileManager.default.removeItem(at: tmp)
+                    audio = try Data(contentsOf: try await download(info, t, quiet: true))
                 }
                 var cover: Data?
                 if let u = sizedURL(t.thumbnail?.absoluteString, 544), let (d, _) = try? await URLSession.shared.data(from: u) { cover = d }
@@ -377,6 +386,12 @@ final class PlayerModel {
             status = "Playing a saved copy"
             return
         }
+        if let kept = AudioCache.shared.url(for: t.id) {            // played lately: the kept copy starts at once
+            player.replaceCurrentItem(with: AVPlayerItem(url: kept))
+            player.play()
+            status = "Playing a copy kept from last time"
+            return
+        }
         // a copy fetched ahead of time while the previous song played (download-first only)
         if downloadMode, let p = prefetch, p.id == t.id, let got = await p.task.value {
             prefetch = nil
@@ -445,41 +460,60 @@ final class PlayerModel {
         return nil
     }
 
-    /// The whole song in a temporary file, fetched with ranged requests over IPv4.
-    private func download(_ info: StreamInfo, _ t: Track, quiet: Bool = false) async throws -> URL {
-        guard var url = URL(string: info.url) else { throw URLError(.badURL) }
-        let chunk = 1_048_576
-        var data = Data()
-        var total = info.size ?? 0
-        var start = 0
+    /// The whole song as an .m4a in the audio cache (Fetcher: four pieces at a time, or the HLS segments repackaged).
+    /// When YouTube refuses the address partway, a fresh one is asked for (twice at most), keeping the pieces already
+    /// fetched when it is the same file.
+    private func download(_ first: StreamInfo, _ t: Track, quiet: Bool = false) async throws -> URL {
+        let dest = AudioCache.shared.place(for: t.id)
+        var info = first
         var renewals = 0
-        while total == 0 || start < total {
+        var parts: [Int: Data] = [:]
+        var total = 0
+        while true {
             try Task.checkCancellation()
-            let end = start + chunk - 1
-            let r = try await v4Request(url: url, headers: ["Range": "bytes=\(start)-\(end)", "User-Agent": mobileUA], timeout: 40)
-            if (r.status == 403 || r.status == 410) && renewals < 2 {
-                // YouTube refused this address partway (or from the start): ask for a fresh one with a new session and
-                // carry on from the same byte when it is the same file, or start over when it is a different one.
+            do {
+                if let segs = info.segments, !segs.isEmpty {
+                    let urls = segs.compactMap(URL.init(string:))
+                    let n = urls.count
+                    let report: @Sendable (Int) -> Void = { [weak self] got in
+                        guard !quiet else { return }
+                        Task { @MainActor in self?.status = "Downloading… \(got * 100 / max(1, n))%" }
+                    }
+                    let adts = try await Fetcher.segments(urls, progress: report)
+                    try await Fetcher.m4a(fromADTS: adts, to: dest)
+                    break
+                }
+                guard let url = URL(string: info.url) else { throw URLError(.badURL) }
+                if total == 0 {
+                    guard let got = try await Fetcher.first(url) else { throw Fetcher.Refused() }
+                    total = got.total
+                    parts[0] = got.data
+                    if total <= got.data.count { break }
+                }
+                let count = (total + Fetcher.block - 1) / Fetcher.block
+                let missing = (0..<count).filter { parts[$0] == nil }
+                let have = count - missing.count
+                let report: @Sendable (Int) -> Void = { [weak self] got in
+                    guard !quiet else { return }
+                    Task { @MainActor in self?.status = "Downloading… \(min(100, (have + got) * 100 / count))%" }
+                }
+                try await Fetcher.pieces(url, missing, total: total, into: &parts, progress: report)
+                break
+            } catch is Fetcher.Refused where renewals < 2 {
                 renewals += 1
                 if !quiet { status = "YouTube refused the address. Getting a fresh one…" }
                 let again = try await engine.stream(t.id, fresh: 2, quality: quality)
-                guard let u = URL(string: again.url) else { throw URLError(.badURL) }
-                url = u
-                if again.itag != info.itag || (again.size ?? 0) != total { data = Data(); start = 0; total = again.size ?? 0 }
-                continue
+                if again.segments != nil || again.itag != info.itag || (again.size ?? 0) != total { parts = [:]; total = 0 }
+                info = again
             }
-            guard r.status == 206 || r.status == 200 else { throw NSError(domain: "dl", code: r.status, userInfo: [NSLocalizedDescriptionKey: "YouTube answered \(r.status) for the audio"]) }
-            if let cr = r.headers.first(where: { $0.key.lowercased() == "content-range" })?.value, let slash = cr.firstIndex(of: "/"), let n = Int(cr[cr.index(after: slash)...]) { total = n }
-            data.append(r.body)
-            if r.status == 200 { break }
-            start += r.body.count
-            if total == 0 && r.body.count < chunk { break }
-            if r.body.isEmpty { break }
-            if total > 0 && !quiet { status = "Downloading… \(min(100, data.count * 100 / total))%" }
         }
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(t.id).m4a")
-        try data.write(to: file, options: .atomic)
-        return file
+        if !parts.isEmpty {
+            var data = Data(capacity: total)
+            for i in 0..<parts.count { guard let p = parts[i] else { throw URLError(.cannotLoadFromNetwork) }; data.append(p) }
+            try data.write(to: dest, options: .atomic)
+        }
+        if AudioCache.enabled { AudioCache.shared.trim(keep: t.id) }
+        return dest
     }
 
     private func tick(_ seconds: Double) {
@@ -505,7 +539,22 @@ final class PlayerModel {
             duration = expected
         }
         if downloadMode, duration > 0, elapsed / duration > 0.2 { prefetchNext() }
+        if !downloadMode, duration > 0, elapsed / duration > 0.5 { keepStreamed() }
         updateNowPlaying(force: false)
+    }
+
+    /// A song that streamed is fetched once more in the background and kept, on Wi-Fi only, so playing it again is instant.
+    private func keepStreamed() {
+        let t = current
+        guard AudioCache.enabled, AudioCache.shared.unmetered, keeping != t.id, t.id.count >= 11,
+              let asset = player.currentItem?.asset as? AVURLAsset, !asset.url.isFileURL,
+              downloads.url(for: t.id) == nil, AudioCache.shared.url(for: t.id) == nil else { return }
+        keeping = t.id
+        let q = quality
+        Task { [weak self] in
+            guard let self, let info = try? await self.engine.stream(t.id, quality: q) else { return }
+            _ = try? await self.download(info, t, quiet: true)
+        }
     }
 
     /// Download-first only: fetch the next song while this one plays, so there is no wait between songs.
@@ -788,13 +837,11 @@ final class PlayerModel {
     /// A song file for the party decks: the saved copy, or a fresh download.
     fileprivate func partyFile(_ t: Track) async throws -> (url: URL, temporary: Bool) {
         if let local = downloads.url(for: t.id) { return (local, false) }
+        if let kept = AudioCache.shared.url(for: t.id) { return (kept, false) }
         guard t.id.count >= 11 else { throw URLError(.fileDoesNotExist) }
         let info = try await engine.stream(t.id, quality: quality)
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("party-\(t.id).m4a")
         let got = try await download(info, t, quiet: true)
-        try? FileManager.default.removeItem(at: file)
-        try FileManager.default.moveItem(at: got, to: file)
-        return (file, true)
+        return (got, !AudioCache.enabled)                      // kept for next time, unless keeping songs is off
     }
 
     // what the decks tell the player

@@ -55,6 +55,8 @@ struct ExploreView: View {
     @State private var searched = ""
     @State private var songs: [Track] = []
     @State private var artists: [Coll] = []
+    @State private var albums: [Coll] = []
+    @State private var lists: [Coll] = []
     @State private var searchBusy = false
     @State private var top: [Track] = []
     @State private var topLocal = false
@@ -81,7 +83,7 @@ struct ExploreView: View {
             .onSubmit(of: .search) { submit(query) }
             .task(id: query) { await loadSuggestions() }
             .onChange(of: query) { _, q in                                 // clearing the search box goes back to browsing
-                if q.trimmingCharacters(in: .whitespaces).isEmpty { searched = ""; songs = []; artists = [] }
+                if q.trimmingCharacters(in: .whitespaces).isEmpty { searched = ""; songs = []; artists = []; albums = []; lists = [] }
             }
             .task(id: router.focusSearch) {                                // Home's search button
                 if router.focusSearch { searching = true; router.focusSearch = false }
@@ -103,31 +105,42 @@ struct ExploreView: View {
         List {
             if searchBusy {
                 RowsPlaceholder(count: 6).homeRow()
-            } else if songs.isEmpty && artists.isEmpty {
+            } else if songs.isEmpty && artists.isEmpty && albums.isEmpty && lists.isEmpty {
                 Text("No results for “\(searched)”. Try another spelling or fewer words.").font(.subheadline).foregroundStyle(Theme.muted)
                     .padding(.horizontal, 20).homeRow()
             }
-            if !artists.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    SectionHeader(title: "Artists")
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        LazyHStack(alignment: .top, spacing: 14) {
-                            ForEach(artists) { c in NavigationLink(value: c) { CollCard(c: c, size: 96) }.buttonStyle(.plain) }
-                        }
-                        .padding(.horizontal, 20)
-                    }
-                }
-                .homeRow(top: 6, bottom: 10)
-            }
+            collShelf("Artists", artists, size: 96)
             if !songs.isEmpty {
                 SectionHeader(title: "Songs") { PillButton(title: "Play all", icon: "play.fill") { player.play(songs[0], in: songs) } }
                     .homeRow(top: 6, bottom: 2)
-                SongList(tracks: songs)
+                SongList(tracks: Array(songs.prefix(5)), queue: songs)
+            }
+            collShelf("Albums", albums, size: 130)
+            collShelf("Playlists", lists, size: 130)
+            if songs.count > 5 {
+                SectionHeader(title: "More songs").homeRow(top: 6, bottom: 2)
+                SongList(tracks: Array(songs.dropFirst(5)), queue: songs)
             }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .miniPlayerClearance()
+    }
+
+    /// A sideways row of artists, albums or playlists in the search results (nothing when the list is empty).
+    @ViewBuilder private func collShelf(_ title: String, _ items: [Coll], size: CGFloat) -> some View {
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionHeader(title: title)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: 14) {
+                        ForEach(items) { c in NavigationLink(value: c) { CollCard(c: c, size: size) }.buttonStyle(.plain) }
+                    }
+                    .padding(.horizontal, 20)
+                }
+            }
+            .homeRow(top: 6, bottom: 10)
+        }
     }
 
     private func submit(_ q: String) {
@@ -138,12 +151,20 @@ struct ExploreView: View {
         searchBusy = true
         songs = []
         artists = []
+        albums = []
+        lists = []
         Task {
-            let found = try? await engine.search(text)
-            let people = try? await engine.get("/api/artists/search?q=\(EngineHost.enc(text))", as: [Coll].self)
+            let enc = EngineHost.enc(text)
+            async let found = try? engine.search(text)
+            async let people = try? engine.get("/api/artists/search?q=\(enc)", as: [Coll].self)
+            async let alb = try? engine.get("/api/collections?q=\(enc)&kind=albums", as: [Coll].self)
+            async let pls = try? engine.get("/api/collections?q=\(enc)&kind=playlists", as: [Coll].self)
+            let (s, p, a, l) = await (found, people, alb, pls)
             guard searched == text else { return }
-            songs = found ?? []
-            artists = Array((people ?? []).prefix(8))
+            songs = s ?? []
+            artists = Array((p ?? []).prefix(8))
+            albums = Array((a ?? []).prefix(10))
+            lists = Array((l ?? []).prefix(10))
             searchBusy = false
         }
     }

@@ -174,8 +174,11 @@ export function createEngine({ Innertube, fetch: doFetch, probe = null, auth = n
 
   H.suggest = async ({ q, loc }) => {
     const yt = await getYT(loc);
-    const s = await yt.music.getSearchSuggestions(q);
-    return s.flatMap((sec) => (sec.contents || []).map((c) => T(c.suggestion))).filter(Boolean).slice(0, 8);
+    const read = async () => (await yt.music.getSearchSuggestions(q)).flatMap((sec) => (sec.contents || []).map((c) => T(c.suggestion))).filter(Boolean).slice(0, 8);
+    return cached(`sg:${q.toLowerCase()}:${loc}`, 10 * 60e3, async () => {
+      const first = await read().catch(() => []);
+      return first.length ? first : await read().catch(() => []);   // YouTube sometimes answers empty the first time
+    });
   };
 
   H.radio = async ({ id, limit = 25, loc }) => {
@@ -328,6 +331,15 @@ export function createEngine({ Innertube, fetch: doFetch, probe = null, auth = n
     const res = await yt.music.search(q, { type: "artist" });
     return flatSearch(res).filter((it) => it.item_type === "artist" && it.id).slice(0, 15)
       .map((it) => coll("artist", it.id, T(it.name), "", last(it.thumbnails)));
+  };
+
+  /** Albums or playlists matching a search (for the Albums and Playlists shelves of search results). */
+  H.collections = async ({ q, kind = "albums", loc }) => {
+    const yt = await getYT(loc);
+    const type = kind === "playlists" ? "playlist" : "album";
+    const res = await yt.music.search(q, { type });
+    return dedupe(flatSearch(res).filter((it) => it.item_type === type && it.id).slice(0, 15)
+      .map((it) => coll(type, stripVL(it.id), T(it.title), cleanSubtitle(T(it.subtitle) || [T(it.author?.name ?? it.author), it.year].filter(Boolean).join(", ")), last(it.thumbnails))), "id");
   };
 
   /** Songs from the user's picked artists and languages, interleaved. */
@@ -558,6 +570,7 @@ export function createEngine({ Innertube, fetch: doFetch, probe = null, auth = n
       case "playlist": return H.playlist({ id: arg, loc });
       case "artist": return H.artist({ id: arg, loc });
       case "artists": if (arg === "search") return H.artistsSearch({ q: p.get("q") || "", loc }); break;
+      case "collections": return H.collections({ q: p.get("q") || "", kind: p.get("kind") || "albums", loc });
       case "mix": return H.mix({ artists: p.get("artists") || "", langs: p.get("langs") || "", loc });
       case "countries": return H.countries();
       case "account": return H.account();
@@ -584,7 +597,11 @@ export function createEngine({ Innertube, fetch: doFetch, probe = null, auth = n
   // The check reads the first bytes AND the last ones: the degraded clients serve the start and then refuse everything
   // past ~1 MiB, so a start-only check handed out addresses that died a minute in (or when downloading). A refused
   // VISIONOS address is retried with a brand-new session twice, a moment apart, before the degraded clients are tried.
-  const ATTEMPTS = [["VISIONOS", "anon"], ["VISIONOS", "renew"], ["VISIONOS", "renew"], ["IOS", "anon"], ["ANDROID_VR", "anon"]];
+  // Order: VISIONOS (plain full-length addresses), once more with a brand-new session if its address was refused,
+  // IOS_PRODUCER (also plain and full-length; it plays the Made for Kids songs VISIONOS calls "not available"), then
+  // VISIONOS's HLS audio (itag 234, packed AAC in ~7 s segments: where YouTube refuses the plain addresses past 1 MiB,
+  // the segments still play), and last the degraded IOS / ANDROID_VR addresses that stop after about a minute.
+  const ATTEMPTS = [["VISIONOS", "anon"], ["VISIONOS", "renew"], ["IOS_PRODUCER", "anon"], ["VISIONOS_HLS", "anon"], ["IOS", "anon"], ["ANDROID_VR", "anon"]];
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   async function serves(url, size) {
     const st = await probe(url, 0, 1);
@@ -592,6 +609,49 @@ export function createEngine({ Innertube, fetch: doFetch, probe = null, auth = n
     if (!(size > 1200000)) return st;
     return probe(url, size - 2, size - 1);                    // the end of the song, well past the ~1 MiB a degraded address serves
   }
+
+  /** IOS_PRODUCER is not one of youtubei.js's clients, so its /player call is made by hand (same shape as the others). */
+  const PRODUCER = { name: "IOS_PRODUCER", id: "92", version: "0.147.945", model: "iPhone16,2", os: "18.3.2.22D82",
+    ua: "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)" };
+  async function producerInfo(id) {
+    const yt = await getYT("");
+    const visitor = yt.session.context.client.visitorData || "";
+    const body = { videoId: id, contentCheckOk: true, racyCheckOk: true, context: { client: {
+      clientName: PRODUCER.name, clientVersion: PRODUCER.version, deviceMake: "Apple", deviceModel: PRODUCER.model,
+      osName: "iPhone", osVersion: PRODUCER.os, userAgent: PRODUCER.ua, hl: "en", gl: "US", visitorData: visitor } } };
+    const r = await doFetch("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", { method: "POST", body: JSON.stringify(body), headers: {
+      "Content-Type": "application/json", "User-Agent": PRODUCER.ua, "X-Goog-Visitor-Id": visitor,
+      "X-Youtube-Client-Name": PRODUCER.id, "X-Youtube-Client-Version": PRODUCER.version } });
+    const j = await r.json();
+    const fmts = (j.streamingData?.adaptiveFormats || []).filter((f) => /audio\/mp4/.test(f.mimeType || "") && f.url && f.bitrate)
+      .sort((x, y) => x.bitrate - y.bitrate)
+      .map((f) => ({ url: f.url, itag: f.itag, bitrate: f.bitrate, content_length: f.contentLength, approx_duration_ms: f.approxDurationMs }));
+    return { status: j.playabilityStatus?.status, reason: j.playabilityStatus?.reason, fmts };
+  }
+
+  /** VISIONOS's HLS audio: the media playlist of rendition 234 (AAC-LC) and its segment addresses, in order. */
+  async function hlsAudio(id) {
+    const yt = await getYT("");
+    const info = await yt.getBasicInfo(id, { client: "VISIONOS" });
+    const st = info.playability_status?.status;
+    if (st && st !== "OK") throw new Error(`HLS: ${st} ${String(info.playability_status?.reason || "").slice(0, 50)}`);
+    const master = info.streaming_data?.hls_manifest_url;
+    if (!master) throw new Error("HLS: no manifest");
+    const text = await (await doFetch(master)).text();
+    const line = text.split("\n").find((l) => l.startsWith("#EXT-X-MEDIA") && /TYPE=AUDIO/.test(l) && /GROUP-ID="234"/.test(l));
+    const uri = line && (line.match(/URI="([^"]+)"/) || [])[1];
+    if (!uri) throw new Error("HLS: no AAC audio (234)");
+    const media = await (await doFetch(uri)).text();
+    const segments = [];
+    let secs = 0;
+    for (const l of media.split("\n")) {
+      if (l.startsWith("#EXTINF:")) secs += parseFloat(l.slice(8)) || 0;
+      else if (l && !l.startsWith("#")) segments.push(l.trim());
+    }
+    if (!segments.length) throw new Error("HLS: empty playlist");
+    return { playlist: uri, segments, ms: Math.round(secs * 1000) };
+  }
+
   async function resolveStream(id, quality = "high", fresh = false) {
     const key = `${id}:${quality}`, hit = streams.get(key);
     if (!fresh && hit && hit.expires > now() + 60e3) return hit;
@@ -599,37 +659,50 @@ export function createEngine({ Innertube, fetch: doFetch, probe = null, auth = n
     if (fresh >= 2) sessions.delete("");
     let lastErr = null, refused = false;
     const errs = [];
-    let renewals = 0;
     for (const [client, mode] of ATTEMPTS) {
       if (mode === "renew" && !refused) continue;            // only retry with a new session when the first address was refused
-      if (mode === "auth" && !authStore.get()) continue;
       const renew = mode === "renew";
       try {
-        if (renew) { sessions.delete(""); if (renewals++) await sleep(1500); }
-        const yt = mode === "auth" ? await getSignedYT("") : await getYT("");
-        const info = await yt.getBasicInfo(id, { client });
-        const status = info.playability_status?.status;
-        const tag = mode === "auth" ? `${client} (signed in)` : client;
-        if (status && status !== "OK") { lastErr = new Error(`${tag}: ${status} ${String(info.playability_status?.reason || "").slice(0, 50)}`); errs.push(lastErr.message); continue; }
-        const fmts = aacFormats(info);
-        if (!fmts.length) { lastErr = new Error(`${tag}: no AAC audio formats`); errs.push(lastErr.message); continue; }
+        if (renew) { sessions.delete(""); await sleep(800); }
+        if (client === "VISIONOS_HLS") {
+          const h = await hlsAudio(id);
+          if (probe) {
+            const a = await probe(h.segments[0], 0, 1), z = await probe(h.segments[h.segments.length - 1], 0, 1);
+            if (![200, 206].includes(a) || ![200, 206].includes(z)) { lastErr = new Error(`HLS: segments ${a}/${z}`); errs.push(lastErr.message); continue; }
+          }
+          const exp = Number((h.segments[0].match(/\/expire\/(\d+)/) || h.segments[0].match(/[?&]expire=(\d+)/) || [])[1]);
+          const out = { url: h.playlist, segments: h.segments, expires: exp ? exp * 1000 : now() + 3 * 3600e3, mime: "audio/aac", itag: 234,
+            bitrate: 128000, approxMs: h.ms, size: 0, client: "VISIONOS (HLS)", signed: false, degraded: false };
+          streams.set(key, out);
+          return out;
+        }
+        let status, reason, fmts, decipherWith = null;
+        if (client === "IOS_PRODUCER") ({ status, reason, fmts } = await producerInfo(id));
+        else {
+          const yt = await getYT("");
+          const info = await yt.getBasicInfo(id, { client });
+          status = info.playability_status?.status; reason = info.playability_status?.reason;
+          fmts = aacFormats(info); decipherWith = yt;
+        }
+        if (status && status !== "OK") { lastErr = new Error(`${client}: ${status} ${String(reason || "").slice(0, 50)}`); errs.push(lastErr.message); continue; }
+        if (!fmts.length) { lastErr = new Error(`${client}: no AAC audio formats`); errs.push(lastErr.message); continue; }
         const pick = quality === "low" ? fmts[0] : fmts[fmts.length - 1];
-        const url = pick.url || (await pick.decipher?.(yt.session.player));
-        if (!url) { lastErr = new Error(`${tag}: no direct url`); errs.push(lastErr.message); continue; }
+        const url = pick.url || (decipherWith && await pick.decipher?.(decipherWith.session.player));
+        if (!url) { lastErr = new Error(`${client}: no direct url`); errs.push(lastErr.message); continue; }
         const q = new URL(url).searchParams, exp = Number(q.get("expire"));
         if (probe) {
           const st = await serves(url, Number(pick.content_length) || 0);
           if (st !== 200 && st !== 206) {
             if (client === "VISIONOS") refused = true;
             const ip = String(q.get("ip") || "").slice(0, 24);
-            lastErr = new Error(`${tag}${renew ? " (new session)" : ""}: audio ${st}${ip ? ", address for " + ip : ""}`);
+            lastErr = new Error(`${client}${renew ? " (new session)" : ""}: audio ${st}${ip ? ", address for " + ip : ""}`);
             errs.push(lastErr.message); continue;
           }
         }
-        const out = { url, expires: exp ? exp * 1000 : now() + 3600e3, mime: "audio/mp4", itag: pick.itag, bitrate: pick.bitrate, approxMs: Number(pick.approx_duration_ms) || 0, size: Number(pick.content_length) || 0, client, signed: mode === "auth", degraded: client !== "VISIONOS" };
+        const out = { url, expires: exp ? exp * 1000 : now() + 3600e3, mime: "audio/mp4", itag: pick.itag, bitrate: pick.bitrate, approxMs: Number(pick.approx_duration_ms) || 0, size: Number(pick.content_length) || 0, client, signed: false, degraded: client === "IOS" || client === "ANDROID_VR" };
         streams.set(key, out);
         return out;
-      } catch (e) { lastErr = e; errs.push(String(e.message || e).slice(0, 80)); }
+      } catch (e) { lastErr = e; errs.push(`${client}: ${String(e.message || e).slice(0, 80)}`); }
     }
     throw errs.length > 1 ? new Error(errs.join(" | ")) : lastErr || new Error("could not resolve audio");
   }
@@ -652,6 +725,15 @@ export function createEngine({ Innertube, fetch: doFetch, probe = null, auth = n
         out.push(`${label}: start ${probe ? await probe(url, 0, 1) : "?"}, 3 MB in ${probe ? await probe(url, 3000000, 3000001) : "?"}`);
       } catch (e) { out.push(`${label}: ${String(e?.message || e).replace(/https?:\/\/\S+/g, "").slice(0, 90)}`); }
     }
+    try {
+      const p = await producerInfo(id), f = p.fmts[p.fmts.length - 1];
+      out.push(p.status !== "OK" || !f ? `IOS_PRODUCER: ${p.status} (${String(p.reason || "no AAC formats").slice(0, 60)})`
+        : `IOS_PRODUCER: start ${probe ? await probe(f.url, 0, 1) : "?"}, 3 MB in ${probe ? await probe(f.url, 3000000, 3000001) : "?"}`);
+    } catch (e) { out.push(`IOS_PRODUCER: ${String(e?.message || e).slice(0, 90)}`); }
+    try {
+      const h = await hlsAudio(id);
+      out.push(`VISIONOS HLS: ${h.segments.length} pieces, first ${probe ? await probe(h.segments[0], 0, 1) : "?"}, last ${probe ? await probe(h.segments[h.segments.length - 1], 0, 1) : "?"}`);
+    } catch (e) { out.push(`VISIONOS HLS: ${String(e?.message || e).slice(0, 90)}`); }
     return out;
   }
 
@@ -661,5 +743,5 @@ export function createEngine({ Innertube, fetch: doFetch, probe = null, auth = n
     return { remoteHost: c.remoteHost || "?", visitor: String(c.visitorData || "").slice(0, 10) };
   }
 
-  return { handle, resolveStream, probeClients, sessionInfo, startSignIn, signOut, isSignedIn: () => !!authStore.get(), _internals: { H, getYT, trackFromList, trackFromPanel } };
+  return { handle, resolveStream, probeClients, sessionInfo, startSignIn, signOut, isSignedIn: () => !!authStore.get(), _internals: { H, getYT, trackFromList, trackFromPanel, hlsAudio, producerInfo } };
 }

@@ -7,6 +7,8 @@ struct StreamInfo: Decodable {
     let bitrate: Int?
     let itag: Int?
     let approxMs: Int?        // how long YouTube says the song is
+    let segments: [String]?   // HLS audio: the segment addresses in order (url is then the HLS playlist)
+    let client: String?       // which YouTube player gave the address
 }
 struct RawTrack: Decodable {
     let videoId: String
