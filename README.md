@@ -22,9 +22,9 @@ A native SwiftUI app that talks to YouTube Music straight from the phone. No ser
 
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/app-home.png" width="200" alt="Home"><br><sub><b>Home</b><br>listen again, quick picks</sub></td>
-    <td align="center"><img src="docs/screenshots/app-now.png" width="200" alt="Now Playing"><br><sub><b>Now Playing</b><br>like, speed, sleep, radio</sub></td>
-    <td align="center"><img src="docs/screenshots/app-lyrics.png" width="200" alt="Synced lyrics"><br><sub><b>Lyrics</b><br>synced, tap a line to jump</sub></td>
+    <td align="center"><img src="docs/screenshots/app-home.png" width="200" alt="Home"><br><sub><b>Home</b><br>your mixes, quick picks</sub></td>
+    <td align="center"><img src="docs/screenshots/app-now.png" width="200" alt="Now Playing"><br><sub><b>Now Playing</b><br>in the cover's colours</sub></td>
+    <td align="center"><img src="docs/screenshots/app-lyrics.png" width="200" alt="Synced lyrics"><br><sub><b>Lyrics</b><br>synced, full screen</sub></td>
     <td align="center"><img src="docs/screenshots/app-explore.png" width="200" alt="Explore"><br><sub><b>Explore</b><br>new releases, charts, moods</sub></td>
   </tr>
   <tr>
