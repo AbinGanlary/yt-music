@@ -45,7 +45,9 @@ A native SwiftUI app that talks to YouTube Music straight from the phone. No ser
 |---|---|
 | **Ad-free, background playback** | Full-length audio streams straight from YouTube Music. Keeps playing with the screen locked, with lock-screen controls and the cover on the lock screen. |
 | **Stations and a queue that keeps going** | Start a radio from any song, or just play: when the queue runs low, similar songs are added. **Dynamic queue** also draws on songs you like, and stops lining up an artist you keep skipping. Shuffle, repeat, and "not interested". |
-| **Synced lyrics** | Time-synced lyrics from YouTube Music, with LRCLIB as a fallback for songs that have none. Tap a line to jump to it. |
+| **Synced lyrics** | Time-synced lyrics from YouTube Music, with LRCLIB as a fallback for songs that have none. Tap a line to jump to it, go full screen, or shift lyrics that run early or late. |
+| **Party mode** | Pick a vibe or your own songs. Each song starts at its hook and is mixed into the next like a DJ would: matched tempos, bass swaps, filters, echo. A landscape **DJ view** has decks, waveforms, a crossfader and effect pads. |
+| **Instant replays** | Recently played songs stay on the phone (500 MB by default), so playing one again starts at once. |
 | **Offline** | Save songs for offline listening (or turn on **Smart downloads** to save every song you like), and export any song to **Files** as `.m4a` with title, artist, album and cover written in. |
 | **Playback you control** | Auto, Stream or Download-first start modes with next-song prefetch, audio quality, speed, sleep timer, AirPlay, and optional **SponsorBlock** skipping for music videos. |
 
@@ -72,6 +74,7 @@ A native SwiftUI app that talks to YouTube Music straight from the phone. No ser
 
 ### Look and feel
 
+- **Four looks**: Default, Vinyl (a turning record), Glass and Minimal. Now Playing takes its colours from the cover and moves with the music.
 - **Dark, light or automatic** theme, eight accent colours, any custom colour, or an accent that follows the cover art.
 - Swipe a song right to like it and left to play it next. Swipe the mini player for next and previous.
 - Smooth, native scrolling and menus.
@@ -141,4 +144,4 @@ SwiftUI · AVPlayer · `youtubei.js` (run in WKWebView) · Last.fm API (optional
 
 ## Acknowledgements
 
-Inspired by [SimpMusic](https://github.com/maxrave-dev/SimpMusic). Built with [youtubei.js](https://github.com/LuanRT/YouTube.js), [XcodeGen](https://github.com/yonaskolb/XcodeGen), [LRCLIB](https://lrclib.net) for fallback lyrics, [Last.fm](https://www.last.fm/api) for optional charts, tags and similar songs, and [SponsorBlock](https://sponsor.ajay.app) for the optional skip feature.
+Inspired by [SimpMusic](https://github.com/maxrave-dev/SimpMusic) and [Aeri](https://github.com/grapedjuice/ytm-rs). Built with [youtubei.js](https://github.com/LuanRT/YouTube.js), [XcodeGen](https://github.com/yonaskolb/XcodeGen), [LRCLIB](https://lrclib.net) for fallback lyrics, [Last.fm](https://www.last.fm/api) for optional charts, tags and similar songs, and [SponsorBlock](https://sponsor.ajay.app) for the optional skip feature.
