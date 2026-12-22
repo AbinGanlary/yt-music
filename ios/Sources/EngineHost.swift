@@ -139,6 +139,9 @@ final class EngineHost: NSObject, WKNavigationDelegate {
     }
 
     private func call(_ body: String, _ args: [String: Any]) async throws -> Data {
+        #if DEBUG
+        if let dir = UserDefaults.standard.string(forKey: "demoDir") { return try Self.demoReply(args["p"] as? String ?? "", dir) }
+        #endif
         try await waitLoaded()
         // The page can finish loading a moment before its engine script has run (seen on a first launch), so wait for it.
         let wait = "for (let i = 0; i < 200 && !window.host; i++) await new Promise((r) => setTimeout(r, 50));\n"
@@ -154,6 +157,18 @@ final class EngineHost: NSObject, WKNavigationDelegate {
             throw NSError(domain: "engine", code: 1, userInfo: [NSLocalizedDescriptionKey: msg])
         }
     }
+
+    #if DEBUG
+    /// Invented songs for the README's screenshots (Tests/screens): "/api/genre?q=Lo-fi" reads genre_lofi.json, or genre.json.
+    private static func demoReply(_ path: String, _ dir: String) throws -> Data {
+        let c = URLComponents(string: path)
+        let name = c?.path.split(separator: "/").dropFirst().first.map(String.init) ?? "none"
+        let q = (c?.queryItems?.first { $0.name == "q" }?.value ?? "").lowercased().filter { $0.isLetter || $0.isNumber }
+        let base = URL(fileURLWithPath: dir)
+        if let d = try? Data(contentsOf: base.appendingPathComponent("\(name)_\(q).json")) { return d }
+        return try Data(contentsOf: base.appendingPathComponent("\(name).json"))
+    }
+    #endif
 
     /// The country that catalogue calls follow: none while "Global content" is on (the default).
     nonisolated static func loc() -> String {

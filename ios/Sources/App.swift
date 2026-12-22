@@ -108,12 +108,13 @@ struct RootView: View {
             case "explore": router.tab = 2
             case "mix": router.tab = 1
             case "library": router.tab = 3
+            case "analytics": router.tab = 4
             case "now", "lyrics", "lyricsFull", "queue": showNow = true
             case "settings": debugSettings = true
             default: break
             }
         }
-        .sheet(isPresented: $debugSettings) { Form { Section("Appearance") { LookPicker() } } }
+        .sheet(isPresented: $debugSettings) { SettingsView() }
         #endif
         .sheet(isPresented: $showNow) {
             NowPlayingView()
