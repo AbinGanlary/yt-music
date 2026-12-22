@@ -44,6 +44,16 @@ struct NowPlayingView: View {
         .animation(.easeOut(duration: 0.4), value: player.coverTint)
         .task(id: t.id) { await player.loadBeat() }
         .fullScreenCover(isPresented: $fullLyrics) { FullLyricsView() }
+        #if DEBUG
+        .task {                                             // screenshots in the simulator
+            switch UserDefaults.standard.string(forKey: "openScreen") {
+            case "lyrics": page = .lyrics
+            case "queue": page = .queue
+            case "lyricsFull": try? await Task.sleep(nanoseconds: 1_500_000_000); fullLyrics = true
+            default: break
+            }
+        }
+        #endif
     }
 
     private func title(_ t: Track, _ tint: PlayerTint) -> some View {

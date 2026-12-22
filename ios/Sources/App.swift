@@ -52,6 +52,9 @@ struct RootView: View {
     @Environment(PlayerModel.self) private var player
     @Environment(EngineHost.self) private var engine
     @State private var showNow = false
+    #if DEBUG
+    @State private var debugSettings = false
+    #endif
     @State private var newName = ""
     @State private var renameText = ""
     @State private var router = TabRouter()
@@ -99,6 +102,17 @@ struct RootView: View {
         .fullScreenCover(isPresented: $player.showParty) {
             PartyView().environment(engine).environment(player).environment(player.time)
         }
+        #if DEBUG
+        .task {                                             // screenshots in the simulator (Tests/screens/shoot.sh)
+            switch UserDefaults.standard.string(forKey: "openScreen") {
+            case "explore": router.tab = 2
+            case "now", "lyrics", "lyricsFull", "queue": showNow = true
+            case "settings": debugSettings = true
+            default: break
+            }
+        }
+        .sheet(isPresented: $debugSettings) { SettingsView() }
+        #endif
         .sheet(isPresented: $showNow) {
             NowPlayingView()
                 .environment(player)
