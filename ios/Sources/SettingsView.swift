@@ -30,7 +30,6 @@ struct SettingsView: View {
     @AppStorage("audioCacheOn") private var cacheOn = true
     @AppStorage("audioCacheMB") private var cacheMB = 500
     @State private var cacheUsed = ""
-    @AppStorage("look") private var look: AppLook = .standard
     @State private var showSignIn = false
     @State private var showTaste = false
     @State private var report: (title: String, text: String)?
@@ -187,18 +186,7 @@ struct SettingsView: View {
                     }
                     .pickerStyle(.segmented)
 
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Look")
-                        HStack(spacing: 10) {
-                            ForEach(AppLook.allCases, id: \.self) { l in
-                                Button { look = l; tap() } label: { LookTile(look: l, on: look == l) }
-                                    .buttonStyle(.plain)
-                                    .accessibilityAddTraits(look == l ? .isSelected : [])
-                            }
-                        }
-                        Text(look.note).font(.footnote).foregroundStyle(Theme.muted)
-                    }
-                    .padding(.vertical, 6)
+                    LookPicker()
 
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 10)], spacing: 10) {
                         ForEach(accentChoices, id: \.hex) { c in

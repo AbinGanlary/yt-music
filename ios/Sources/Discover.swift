@@ -66,6 +66,7 @@ struct ShelfRow<Trailing: View, Cards: View>: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 14) { cards() }.padding(.horizontal, 20)
             }
+            .navigationLinkIndicatorVisibility(.hidden)      // no arrows beside cards when the shelf is a row of a list
         }
     }
 }

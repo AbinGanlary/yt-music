@@ -6,9 +6,6 @@ struct TrackRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Cover(track: track, radius: 8).frame(width: 52, height: 52)
-                .overlay {
-                    if playing { Image(systemName: "waveform").foregroundStyle(.white) }
-                }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
                     if playing { Image(systemName: "waveform").font(.caption.weight(.bold)).foregroundStyle(Theme.accent) }
@@ -325,6 +322,7 @@ struct HomeView: View {
             }
         }
         .buttonStyle(.plain)
+        .navigationLinkIndicatorVisibility(.hidden)
         .padding(.horizontal, 20)
     }
 

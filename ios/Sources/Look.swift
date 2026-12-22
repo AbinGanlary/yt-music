@@ -238,3 +238,22 @@ struct LookTile: View {
         .contentShape(Rectangle())
     }
 }
+
+/// Settings → Appearance → Look: the four looks side by side, and what the chosen one does.
+struct LookPicker: View {
+    @AppStorage("look") private var look: AppLook = .standard
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Look")
+            HStack(spacing: 10) {
+                ForEach(AppLook.allCases, id: \.self) { l in
+                    Button { look = l; tap() } label: { LookTile(look: l, on: look == l) }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(look == l ? .isSelected : [])
+                }
+            }
+            Text(look.note).font(.footnote).foregroundStyle(Theme.muted)
+        }
+        .padding(.vertical, 6)
+    }
+}

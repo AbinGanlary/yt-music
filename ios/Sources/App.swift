@@ -106,12 +106,14 @@ struct RootView: View {
         .task {                                             // screenshots in the simulator (Tests/screens/shoot.sh)
             switch UserDefaults.standard.string(forKey: "openScreen") {
             case "explore": router.tab = 2
+            case "mix": router.tab = 1
+            case "library": router.tab = 3
             case "now", "lyrics", "lyricsFull", "queue": showNow = true
             case "settings": debugSettings = true
             default: break
             }
         }
-        .sheet(isPresented: $debugSettings) { SettingsView() }
+        .sheet(isPresented: $debugSettings) { Form { Section("Appearance") { LookPicker() } } }
         #endif
         .sheet(isPresented: $showNow) {
             NowPlayingView()

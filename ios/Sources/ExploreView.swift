@@ -442,6 +442,7 @@ struct CollectionScreen: View {
                             ForEach(albums) { a in NavigationLink(value: a) { CollCard(c: a, size: 140) }.buttonStyle(.plain) }
                         }
                     }
+                    .navigationLinkIndicatorVisibility(.hidden)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                 } header: {

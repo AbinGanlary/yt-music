@@ -140,8 +140,10 @@ final class EngineHost: NSObject, WKNavigationDelegate {
 
     private func call(_ body: String, _ args: [String: Any]) async throws -> Data {
         try await waitLoaded()
+        // The page can finish loading a moment before its engine script has run (seen on a first launch), so wait for it.
+        let wait = "for (let i = 0; i < 200 && !window.host; i++) await new Promise((r) => setTimeout(r, 50));\n"
         do {
-            let r = try await webView.callAsyncJavaScript(body, arguments: args, in: nil, contentWorld: .page)
+            let r = try await webView.callAsyncJavaScript(wait + body, arguments: args, in: nil, contentWorld: .page)
             guard let s = r as? String else { throw URLError(.cannotParseResponse) }
             status = "Engine: ready"
             return Data(s.utf8)

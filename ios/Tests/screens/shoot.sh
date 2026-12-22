@@ -15,16 +15,13 @@ shot() { # name, seconds to wait, launch arguments
   sleep "$wait"
   xcrun simctl io "$U" screenshot "$OUT/$name.png" >/dev/null 2>&1 || echo "no picture: $name"
 }
-shot home 25
+shot home 30
 shot home-glass 20 -look glass
+shot library 12 -openScreen library
+shot mix 20 -openScreen mix
 shot explore 22 -openScreen explore
 shot now 12 -openScreen now
-shot now-light 12 -openScreen now -theme 1
 shot now-vinyl 12 -openScreen now -look vinyl
-shot now-glass 12 -openScreen now -look glass
-shot now-minimal 12 -openScreen now -look minimal
-shot lyrics 18 -openScreen lyrics
 shot lyrics-full 18 -openScreen lyricsFull
-shot queue 12 -openScreen queue
-shot settings 10 -openScreen settings
+shot look 8 -openScreen settings
 exit 0
