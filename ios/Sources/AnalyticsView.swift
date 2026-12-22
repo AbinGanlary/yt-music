@@ -22,7 +22,7 @@ struct AnalyticsView: View {
                     content(plays)
                 }
             }
-            .background(Theme.bg)
+            .screenBackground()
             .navigationTitle("Analytics")
             .toolbar { ToolbarItem(placement: .navigationBarTrailing) { SettingsButton() } }
         }

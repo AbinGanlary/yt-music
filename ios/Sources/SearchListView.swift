@@ -33,7 +33,7 @@ struct SearchListView: View {
                 default: review
                 }
             }
-            .background(Theme.bg)
+            .screenBackground()
             .navigationTitle("Search a list")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Button("Close") { dismiss() } } }

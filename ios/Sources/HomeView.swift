@@ -86,33 +86,24 @@ struct TrackShelf: View {
 
     var body: some View {
         if !tracks.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                VStack(alignment: .leading, spacing: 0) {
-                    if let s = subtitle { Text(s).font(.footnote).foregroundStyle(Theme.muted) }
-                    Text(title).font(.title2.bold())
-                }
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 14) {
-                        ForEach(tracks) { t in
-                            VStack(alignment: .leading, spacing: 5) {
-                                Cover(track: t, radius: 12).frame(width: 130, height: 130)
-                                Text(t.title).font(.subheadline.weight(.semibold)).lineLimit(1).frame(width: 130, alignment: .leading)
-                                Text(t.artist).font(.caption).foregroundStyle(Theme.muted).lineLimit(1).frame(width: 130, alignment: .leading)
-                            }
-                            .onTapGesture { tap(); player.play(t, in: tracks) }
-                            .contextMenu {
-                                Button { player.startRadio(t) } label: { Label("Start radio", systemImage: "dot.radiowaves.left.and.right") }
-                                Button { player.startParty(from: t) } label: { Label("Start a party", systemImage: "party.popper") }
-                                Button { player.playNext(t) } label: { Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") }
-                                Button { player.toggleLike(t) } label: { Label("Like", systemImage: "heart") }
-                            }
-                        }
+            ShelfRow(title: title, subtitle: subtitle) {
+                ForEach(tracks) { t in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Cover(track: t, radius: 12).frame(width: 140, height: 140)
+                        Text(t.title).font(.subheadline.weight(.semibold)).lineLimit(1).frame(width: 140, alignment: .leading)
+                        Text(t.artist).font(.caption).foregroundStyle(Theme.muted).lineLimit(1).frame(width: 140, alignment: .leading)
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture { tap(); player.play(t, in: tracks) }
+                    .contextMenu {
+                        Button { player.startRadio(t) } label: { Label("Start radio", systemImage: "dot.radiowaves.left.and.right") }
+                        Button { player.startParty(from: t) } label: { Label("Start a party", systemImage: "party.popper") }
+                        Button { player.playNext(t) } label: { Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") }
+                        Button { player.toggleLike(t) } label: { Label("Like", systemImage: "heart") }
                     }
                 }
             }
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
-            .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 0))
+            .homeRow()
         }
     }
 }
@@ -120,7 +111,7 @@ struct TrackShelf: View {
 
 extension View {
     /// A full-width row in Home's list: no background, no separator, edge to edge.
-    func homeRow(top: CGFloat = 8, bottom: CGFloat = 8) -> some View {
+    func homeRow(top: CGFloat = 12, bottom: CGFloat = 12) -> some View {
         self.listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
             .listRowInsets(EdgeInsets(top: top, leading: 0, bottom: bottom, trailing: 0))
@@ -192,7 +183,7 @@ struct HomeView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(Theme.bg)
+            .screenBackground()
             .navigationTitle(greeting)
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
@@ -230,26 +221,18 @@ struct HomeView: View {
         if on("party") { PartyBanner().homeRow(top: 2, bottom: 10) }
 
         if on("made") && !mixes.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                SectionHeader(title: "Made for you")
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 14) {
-                        ForEach(mixes) { MixCard(mix: $0) }
-                    }
-                    .padding(.horizontal, 20)
-                }
-            }
+            ShelfRow(title: "Made for you") { ForEach(mixes) { MixCard(mix: $0) } }
             .homeRow()
         } else if on("made") && !mixesLoaded && !player.lib.plays.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
                 SectionHeader(title: "Made for you")
-                ShelfPlaceholder(size: 150)
+                ShelfPlaceholder(size: 190)
             }
             .homeRow()
         }
 
         if on("quick") {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
                 SectionHeader(title: "Quick picks", subtitle: "Start radio from a song") {
                     if !quick.isEmpty { PillButton(title: "Play all", icon: "play.fill") { player.play(quick[0], in: quick) } }
                 }
@@ -263,7 +246,7 @@ struct HomeView: View {
             if !shelf.tracks.isEmpty {
                 TrackShelf(title: shelf.title, subtitle: "From your YouTube Music", tracks: shelf.tracks.compactMap { Track($0) })
             } else {
-                Shelf(title: shelf.title, items: shelf.colls).homeRow(top: 10, bottom: 10)
+                Shelf(title: shelf.title, items: shelf.colls).homeRow()
             }
         }
         if on("listen") { TrackShelf(title: "Listen again", tracks: Array(player.lib.history.prefix(12))) }

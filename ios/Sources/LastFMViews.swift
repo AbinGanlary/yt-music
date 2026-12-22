@@ -98,9 +98,9 @@ struct LFMAlbumShelf: View {
 
     var body: some View {
         if !albums.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(title).font(.title3.bold())
+                    Text(title).font(.title2.bold())
                     if let n = note { Text(n).font(.caption).foregroundStyle(Theme.muted) }
                 }
                 .padding(.horizontal, 20)
@@ -123,8 +123,8 @@ struct LFMArtistShelf: View {
 
     var body: some View {
         if !artists.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(title).font(.title3.bold()).padding(.horizontal, 20)
+            VStack(alignment: .leading, spacing: 12) {
+                Text(title).font(.title2.bold()).padding(.horizontal, 20)
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 14) {
                         ForEach(artists, id: \.self) { a in
@@ -187,7 +187,7 @@ struct LastFMExplore: View {
             LFMAlbumShelf(title: "New releases", note: "Popular albums tagged \(Calendar.current.component(.year, from: Date())) on Last.fm", albums: albums)
 
             VStack(alignment: .leading, spacing: 10) {
-                Text("Charts").font(.title3.bold()).padding(.horizontal, 20)
+                Text("Charts").font(.title2.bold()).padding(.horizontal, 20)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         NavigationLink(value: LFMSource.chart) { chip("Top tracks", "chart.line.uptrend.xyaxis") }
@@ -204,7 +204,7 @@ struct LastFMExplore: View {
 
             if !tags.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Genres").font(.title3.bold())
+                    Text("Genres").font(.title2.bold())
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                         ForEach(tags, id: \.self) { t in
                             NavigationLink(value: LFMSource.tag(t)) {
@@ -273,7 +273,7 @@ struct LastFMListScreen: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Theme.bg)
+        .screenBackground()
         .navigationBarTitleDisplayMode(.inline)
         .miniPlayerClearance()
         .task { await load() }
@@ -322,7 +322,7 @@ struct LastFMAlbumScreen: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Theme.bg)
+        .screenBackground()
         .navigationBarTitleDisplayMode(.inline)
         .miniPlayerClearance()
         .task { await load() }
@@ -395,7 +395,7 @@ struct LastFMArtistScreen: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Theme.bg)
+        .screenBackground()
         .navigationBarTitleDisplayMode(.inline)
         .miniPlayerClearance()
         .task { await load() }

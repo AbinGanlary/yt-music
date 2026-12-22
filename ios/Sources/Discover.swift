@@ -19,7 +19,7 @@ struct SongsScreen: View {
         List { SongList(tracks: page.tracks) }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(Theme.bg)
+            .screenBackground()
             .miniPlayerClearance()
             .navigationTitle(page.title)
             .navigationBarTitleDisplayMode(.inline)
@@ -52,6 +52,27 @@ struct SectionHeader<Trailing: View>: View {
 }
 extension SectionHeader where Trailing == EmptyView {
     init(title: String, subtitle: String? = nil) { self.init(title: title, subtitle: subtitle) { EmptyView() } }
+}
+
+/// A titled row of cards that scrolls sideways. Every shelf in the app is one of these, so they all line up.
+struct ShelfRow<Trailing: View, Cards: View>: View {
+    let title: String
+    var subtitle: String? = nil
+    @ViewBuilder var trailing: () -> Trailing
+    @ViewBuilder var cards: () -> Cards
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: title, subtitle: subtitle, trailing: trailing)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 14) { cards() }.padding(.horizontal, 20)
+            }
+        }
+    }
+}
+extension ShelfRow where Trailing == EmptyView {
+    init(title: String, subtitle: String? = nil, @ViewBuilder cards: @escaping () -> Cards) {
+        self.init(title: title, subtitle: subtitle, trailing: { EmptyView() }, cards: cards)
+    }
 }
 
 /// "See all" in a section header.
@@ -98,19 +119,30 @@ struct PlayDot: View {
     }
 }
 
-/// A grey block that gently pulses, shown where content is still loading.
+/// A grey block with a light sweeping across it, shown where content is still loading.
 struct Placeholder: View {
     var width: CGFloat? = nil
     var height: CGFloat
     var radius: CGFloat = 12
-    @State private var dim = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var swept = false
     var body: some View {
         RoundedRectangle(cornerRadius: radius, style: .continuous)
             .fill(Theme.surface)
             .frame(width: width, height: height)
             .frame(maxWidth: width == nil ? .infinity : nil)
-            .opacity(dim ? 0.45 : 1)
-            .onAppear { withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { dim = true } }
+            .overlay {
+                GeometryReader { g in
+                    LinearGradient(colors: [.clear, Color.primary.opacity(0.1), .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: g.size.width * 0.7)
+                        .offset(x: swept ? g.size.width : -g.size.width * 0.7)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.linear(duration: 1.3).repeatForever(autoreverses: false)) { swept = true }
+            }
     }
 }
 
@@ -157,15 +189,16 @@ struct RowsPlaceholder: View {
 struct JumpTile<Art: View>: View {
     let title: String
     @ViewBuilder var art: () -> Art
+    @Environment(\.look) private var look
     var body: some View {
         HStack(spacing: 10) {
-            art().frame(width: 54, height: 54).clipped()
+            art().frame(width: 60, height: 60).clipped()
             Text(title).font(.footnote.weight(.bold)).lineLimit(2).foregroundStyle(Color.primary)
             Spacer(minLength: 4)
         }
-        .frame(height: 54)
-        .background(Theme.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .frame(height: 60)
+        .background(look == .glass ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(Theme.surface))
+        .clipShape(RoundedRectangle(cornerRadius: look.radius(10), style: .continuous))
         .contentShape(Rectangle())
     }
 }
@@ -193,18 +226,19 @@ struct HomeMix: Identifiable, Hashable {
 struct MixCard: View {
     @Environment(PlayerModel.self) private var player
     let mix: HomeMix
-    var size: CGFloat = 150
+    var size: CGFloat = 190
+    @Environment(\.look) private var look
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             ZStack(alignment: .bottomLeading) {
                 if let t = mix.tracks.first { Cover(track: t, radius: 0) } else { mix.color }
-                Text(mix.label).font(.subheadline.weight(.heavy)).foregroundStyle(Color.black)
+                Text(mix.label).font(.headline.weight(.heavy)).foregroundStyle(Color.black)
                     .padding(.horizontal, 10)
-                    .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
                     .background(mix.color)
             }
             .frame(width: size, height: size)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: look.radius(16), style: .continuous))
             Text(mix.detail).font(.caption).foregroundStyle(Theme.muted).lineLimit(2).frame(width: size, alignment: .leading)
         }
         .contentShape(Rectangle())

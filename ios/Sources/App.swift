@@ -11,6 +11,7 @@ struct YTMusicApp: App {
     @State private var engine = EngineHost.shared
     @AppStorage("theme") private var theme = 0              // 0 dark, 1 light, 2 follow the phone
     @AppStorage("accent") private var accentHex = "#ff6a3d"
+    @AppStorage("look") private var look: AppLook = .standard
 
     var body: some Scene {
         WindowGroup {
@@ -18,6 +19,7 @@ struct YTMusicApp: App {
                 .environment(player)
                 .environment(player.time)
                 .environment(engine)
+                .environment(\.look, look)
                 .background(EngineView().frame(width: 1, height: 1).opacity(0.01).allowsHitTesting(false))
                 .preferredColorScheme(theme == 0 ? .dark : theme == 1 ? .light : nil)
                 .tint(accentHex == "art" ? (player.artAccent ?? Color(hex: "#ff6a3d")) : Color(hex: accentHex))

@@ -4,12 +4,13 @@ import SwiftUI
 struct CollCard: View {
     let c: Coll
     var size: CGFloat = 140
+    @Environment(\.look) private var look
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             RemoteSquare(url: c.url)
             .frame(width: size, height: size)
-            .clipShape(RoundedRectangle(cornerRadius: c.kind == "artist" ? size / 2 : 12, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: c.kind == "artist" ? size / 2 : look.radius(12), style: .continuous))
             Text(c.title).font(.subheadline.weight(.semibold)).lineLimit(1).frame(width: size, alignment: c.kind == "artist" ? .center : .leading)
             if let s = c.subtitle, !s.isEmpty, c.kind != "artist" {
                 Text(s).font(.caption).foregroundStyle(Theme.muted).lineLimit(1).frame(width: size, alignment: .leading)
@@ -24,16 +25,8 @@ struct Shelf: View {
 
     var body: some View {
         if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(title).font(.title3.bold()).padding(.horizontal, 20)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 14) {
-                        ForEach(items) { c in
-                            NavigationLink(value: c) { CollCard(c: c) }.buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.horizontal, 20)
-                }
+            ShelfRow(title: title) {
+                ForEach(items) { c in NavigationLink(value: c) { CollCard(c: c) }.buttonStyle(.plain) }
             }
         }
     }
@@ -71,7 +64,7 @@ struct ExploreView: View {
             Group {
                 if showingResults { resultsList } else { browse }
             }
-            .background(Theme.bg)
+            .screenBackground()
             .navigationTitle("Explore")
             .toolbar { ToolbarItem(placement: .navigationBarTrailing) { SettingsButton() } }
             .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always), prompt: "Songs, artists, albums")
@@ -115,8 +108,8 @@ struct ExploreView: View {
                     .homeRow(top: 6, bottom: 2)
                 SongList(tracks: Array(songs.prefix(5)), queue: songs)
             }
-            collShelf("Albums", albums, size: 130)
-            collShelf("Playlists", lists, size: 130)
+            collShelf("Albums", albums, size: 140)
+            collShelf("Playlists", lists, size: 140)
             if songs.count > 5 {
                 SectionHeader(title: "More songs").homeRow(top: 6, bottom: 2)
                 SongList(tracks: Array(songs.dropFirst(5)), queue: songs)
@@ -130,16 +123,10 @@ struct ExploreView: View {
     /// A sideways row of artists, albums or playlists in the search results (nothing when the list is empty).
     @ViewBuilder private func collShelf(_ title: String, _ items: [Coll], size: CGFloat) -> some View {
         if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                SectionHeader(title: title)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 14) {
-                        ForEach(items) { c in NavigationLink(value: c) { CollCard(c: c, size: size) }.buttonStyle(.plain) }
-                    }
-                    .padding(.horizontal, 20)
-                }
+            ShelfRow(title: title) {
+                ForEach(items) { c in NavigationLink(value: c) { CollCard(c: c, size: size) }.buttonStyle(.plain) }
             }
-            .homeRow(top: 6, bottom: 10)
+            .homeRow()
         }
     }
 
@@ -200,7 +187,7 @@ struct ExploreView: View {
                     }
                     ForEach(data?.moods ?? [], id: \.self) { sec in
                         VStack(alignment: .leading, spacing: 10) {
-                            Text(sec.section).font(.title2.bold()).padding(.horizontal, 20)
+                            SectionHeader(title: sec.section)
                             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                                 ForEach(sec.items, id: \.self) { m in
                                     NavigationLink(value: m) { BrowseTile(title: m.title) }.buttonStyle(.plain)
@@ -223,7 +210,7 @@ struct ExploreView: View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(title: "New releases")
             if items.isEmpty {
-                Placeholder(height: 150, radius: 20).padding(.horizontal, 20)
+                Placeholder(height: 176, radius: 20).padding(.horizontal, 20)
             } else {
                 TabView(selection: $release) {
                     ForEach(items.indices, id: \.self) { i in
@@ -233,7 +220,7 @@ struct ExploreView: View {
                     }
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
-                .frame(height: 150)
+                .frame(height: 176)
                 HStack(spacing: 5) {
                     ForEach(items.indices, id: \.self) { i in
                         Capsule().fill(i == release ? Color.primary : Color.primary.opacity(0.25)).frame(width: i == release ? 16 : 6, height: 6)
@@ -307,7 +294,7 @@ struct ReleaseCard: View {
         ZStack(alignment: .bottomTrailing) {
         NavigationLink(value: c) {
             HStack(spacing: 14) {
-                RemoteSquare(url: c.url).frame(width: 118, height: 118)
+                RemoteSquare(url: c.url).frame(width: 144, height: 144)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .shadow(color: .black.opacity(0.35), radius: 10, y: 6)
                 VStack(alignment: .leading, spacing: 3) {
@@ -320,7 +307,7 @@ struct ReleaseCard: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: 146)
+            .frame(height: 172)
             .background(
                 LinearGradient(colors: [nameColor(c.title, brightness: 0.45), nameColor(c.title + "·", brightness: 0.3)], startPoint: .topLeading, endPoint: .bottomTrailing),
                 in: RoundedRectangle(cornerRadius: 20, style: .continuous)
@@ -370,7 +357,7 @@ struct MoodScreen: View {
             .padding(.horizontal, 20)
             .padding(.bottom, 140)
         }
-        .background(Theme.bg)
+        .screenBackground()
         .navigationTitle(mood.title)
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -452,19 +439,19 @@ struct CollectionScreen: View {
                 Section {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(alignment: .top, spacing: 14) {
-                            ForEach(albums) { a in NavigationLink(value: a) { CollCard(c: a, size: 130) }.buttonStyle(.plain) }
+                            ForEach(albums) { a in NavigationLink(value: a) { CollCard(c: a, size: 140) }.buttonStyle(.plain) }
                         }
                     }
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                 } header: {
-                    Text("Albums").font(.title3.bold()).foregroundStyle(Color.primary).textCase(nil)
+                    Text("Albums").font(.title2.bold()).foregroundStyle(Color.primary).textCase(nil)
                 }
             }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Theme.bg)
+        .screenBackground()
         .navigationBarTitleDisplayMode(.inline)
         .miniPlayerClearance()
         .task { await load() }

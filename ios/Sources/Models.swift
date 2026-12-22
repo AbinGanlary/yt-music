@@ -57,6 +57,7 @@ struct RemoteSquare: View {
 struct Cover: View {
     let track: Track
     var radius: CGFloat = 8
+    @Environment(\.look) private var look
     var body: some View {
         Color.clear
             .overlay {
@@ -67,6 +68,6 @@ struct Cover: View {
                     }
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: look.radius(radius), style: .continuous))
     }
 }

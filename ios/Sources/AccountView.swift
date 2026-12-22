@@ -49,7 +49,7 @@ struct SignInSheet: View {
                 Spacer()
             }
             .padding(20)
-            .background(Theme.bg)
+            .screenBackground()
             .navigationTitle("Sign in with Google")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Button("Close") { dismiss() } } }

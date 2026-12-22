@@ -52,6 +52,10 @@ final class PlayerModel {
     var renaming: UUID?                       // the playlist whose name is being changed
     var repeatMode = 0                      // 0 off, 1 all, 2 one
     var artAccent: Color?                    // the accent when Settings → Appearance is set to "Artwork"
+    var coverTint: RGB?                      // the cover's strongest colour, for the player's controls
+    var beat: BeatGrid?                      // where the current song's beats fall, once its file is on the phone
+    var lyricNudge = 0.0                     // seconds this song's lyrics are shown early (+) or late (-)
+    @ObservationIgnored private var beatFor: String?
     var sleepLabel: String?                  // "15 min", "End of song", or nil when off
     var shareItem: ShareItem?                // a tagged .m4a ready for the share sheet
     var party: PartyState?                   // Party mode: songs start at their hook and are mixed into each other by PartyDJ
@@ -554,6 +558,7 @@ final class PlayerModel {
         Task { [weak self] in
             guard let self, let info = try? await self.engine.stream(t.id, quality: q) else { return }
             _ = try? await self.download(info, t, quiet: true)
+            if self.current.id == t.id { await self.loadBeat() }
         }
     }
 
@@ -600,6 +605,7 @@ final class PlayerModel {
         elapsed = s.elapsed
         resumeAt = s.elapsed
         status = "Ready"
+        refreshArtAccent()
     }
 
     // MARK: speed, sleep timer, SponsorBlock
@@ -700,16 +706,47 @@ final class PlayerModel {
     func refreshArtAccent() { Task { await updateArtAccent(current) } }
 
     private func updateArtAccent(_ t: Track) async {
-        guard UserDefaults.standard.string(forKey: "accent") == "art",
-              let u = sizedURL(t.thumbnail?.absoluteString, 60),
-              let (d, _) = try? await URLSession.shared.data(from: u),
-              let cg = UIImage(data: d)?.cgImage,
-              let c = Self.vivid(cg) else { return }
-        artAccent = c
+        var found: RGB?
+        if let u = sizedURL(t.thumbnail?.absoluteString, 60),
+           let (d, _) = try? await URLSession.shared.data(from: u),
+           let cg = UIImage(data: d)?.cgImage { found = Self.vivid(cg) }
+        guard current.id == t.id else { return }          // the song changed while the cover loaded
+        coverTint = found
+        if let c = found { artAccent = c.color }
+    }
+
+    // MARK: moving with the music
+
+    /// Where the song is right now (the clock the rest of the app uses only ticks four times a second).
+    var livePosition: Double {
+        let s = party != nil ? dj.currentPosition : player.currentTime().seconds
+        return s.isFinite ? s : 0
+    }
+    /// 1 on a beat, fading to 0 before the next. Always 0 when paused, or when the beat isn't known.
+    var beatPulse: Double {
+        guard isPlaying, let b = beat else { return 0 }
+        return b.pulse(livePosition)
+    }
+    /// Works out the current song's beat from its file, if the phone has one (saved, or kept from last time).
+    func loadBeat() async {
+        let t = current
+        if beatFor == t.id && beat != nil { return }
+        beat = nil
+        beatFor = t.id
+        guard let file = downloads.url(for: t.id) ?? AudioCache.shared.url(for: t.id) else { return }
+        let hook = Double(t.seconds) * 0.35
+        let grid = await Task.detached(priority: .utility) { BeatTracker.analyzeFile(file, hook: hook)?.grid }.value
+        if beatFor == t.id, let g = grid, g.sure { beat = g }
+    }
+
+    /// Shows this song's lyrics earlier (+) or later (-), and remembers it for the song.
+    func nudgeLyrics(_ by: Double?) {
+        lyricNudge = by.map { max(-10, min(10, lyricNudge + $0)) } ?? 0
+        LyricSync.save(lyricNudge, for: current.id)
     }
 
     /// The most vivid colour in a picture.
-    private static func vivid(_ cg: CGImage) -> Color? {
+    private static func vivid(_ cg: CGImage) -> RGB? {
         let w = 24, h = 24
         var px = [UInt8](repeating: 0, count: w * h * 4)
         guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
@@ -722,7 +759,7 @@ final class PlayerModel {
             let score = (mx == 0 ? 0 : (mx - mn) / mx) * mx
             if mx > 0.35, score > best.score { best = (score, r, g, b) }
         }
-        return best.score < 0.15 ? nil : Color(red: best.r, green: best.g, blue: best.b)
+        return best.score < 0.15 ? nil : RGB(r: best.r, g: best.g, b: best.b)
     }
 
     /// Near the end of the queue, ask the engine for songs like the current one and add them (once per song).
@@ -910,6 +947,7 @@ final class PlayerModel {
         let t = current
         if lyricsFor == t.id { return }
         lyricsFor = t.id
+        lyricNudge = LyricSync.nudge(for: t.id)
         lyricsState = .loading
         do {
             let l = try await engine.lyrics(for: t)

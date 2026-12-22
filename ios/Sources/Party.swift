@@ -104,7 +104,7 @@ struct PartyView: View {
                     Text("Lining up the party…").font(.headline)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Theme.bg)
+                .screenBackground()
             } else {
                 setup
             }
@@ -160,7 +160,7 @@ struct PartyView: View {
                 .padding(20)
                 .padding(.bottom, 100)
             }
-            .background(Theme.bg)
+            .screenBackground()
             .safeAreaInset(edge: .bottom) {
                 Button { Task { await build() } } label: {
                     HStack(spacing: 8) {

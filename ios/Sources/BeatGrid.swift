@@ -15,6 +15,8 @@ struct BeatGrid: Equatable, Sendable {
         let x = (t - anchor) / period
         return x - x.rounded(.down)
     }
+    /// 1 on the beat, falling quickly to 0 before the next one.
+    func pulse(_ t: Double) -> Double { pow(1 - phase(t), 3) }
 }
 
 /// What a song needs before it can be mixed: the file, where its hook is, its beats and how loud it is.

@@ -56,7 +56,7 @@ struct MixView: View {
                 .padding(.vertical, 8)
                 .padding(.bottom, 140)
             }
-            .background(Theme.bg)
+            .screenBackground()
             .navigationTitle("Mix")
             .toolbar {
                 ToolbarItemGroup(placement: .navigationBarTrailing) {
@@ -330,7 +330,7 @@ struct GenreScreen: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Theme.bg)
+        .screenBackground()
         .miniPlayerClearance()
         .navigationTitle(name)
         .toolbar {
